@@ -31,6 +31,8 @@ export interface ToolBridgeOptions {
   registrationFailure: 'contain' | 'throw'
   serverName: string
   toolCallTimeoutMs: number
+  /** Base URL for relatively-named `ui_url` presentation links; empty passes them through. */
+  uiRoot: string
 }
 
 /** State for one sync generation: the current set of disposers keyed by public name. */
@@ -257,7 +259,7 @@ function createDefinition(
     name: publicName,
     description,
     parameters,
-    output: createOutput(rawName, structuredSchema),
+    output: createOutput(rawName, structuredSchema, opts),
     execute: createExecutor(client, ctx, rawName, taskRequired, opts, projections),
     finalizeContent(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>) {
       const projection = projections.get(exec)
@@ -271,8 +273,61 @@ function createDefinition(
   }
 }
 
-/** Build the canonical result schema and existing Native text projection. */
-function createOutput(rawName: string, structuredSchema: JsonSchemaNode | undefined): ToolDefinition['output'] {
+/**
+ * UI-only presentation payload carried in `tool/result.meta`. `images`: every
+ * well-formed image block of the canonical result, in content order, as declared
+ * media type plus canonical base64 — presentation surfaces render these whether
+ * or not the model route admits image input. `links`: the deep link a server
+ * names in its structured content (`ui_url` at the top level or under `value`),
+ * resolved against the bridge's `uiRoot` when relative. The model-facing
+ * projection is unaffected by either. `null` when the result carries neither.
+ */
+export interface McpPresentationMeta {
+  images?: { index: number; mediaType: ImageMediaType; data: string }[]
+  links?: { href: string; label?: string }[]
+}
+
+/** The `ui_url` a server put in structured content, at the top level or under `value`. */
+function uiUrlOf(structured: JsonValue | undefined): string | undefined {
+  if (structured === undefined || !isRecord(structured)) return undefined
+  if (typeof structured.ui_url === 'string' && structured.ui_url.length > 0) return structured.ui_url
+  const inner = structured.value
+  if (inner !== undefined && isRecord(inner) && typeof inner.ui_url === 'string' && inner.ui_url.length > 0) return inner.ui_url
+  return undefined
+}
+
+/** Resolve a relative `ui_url` against `uiRoot`; absolute URLs and an empty root pass through. */
+function resolveUiUrl(uiUrl: string, uiRoot: string): string {
+  if (uiRoot === '' || /^[a-z][a-z0-9+.-]*:/i.test(uiUrl)) return uiUrl
+  return `${uiRoot.replace(/\/+$/, '')}/${uiUrl.replace(/^\/+/, '')}`
+}
+
+/**
+ * Pure projection of a canonical MCP value to its presentation meta, or `null`.
+ * @param value - the canonical `{ content, structuredContent? }` value.
+ * @param uiRoot - base URL for relative `ui_url` links; empty passes them through.
+ * @returns the images and links a UI may show beside the model-facing text.
+ */
+export function presentationMetaOf(value: JsonValue, uiRoot = ''): McpPresentationMeta | null {
+  if (!isRecord(value) || !Array.isArray(value.content)) return null
+  const images: NonNullable<McpPresentationMeta['images']> = []
+  value.content.forEach((block, index) => {
+    if (!isRecord(block) || block.type !== 'image') return
+    const mediaType = block.mimeType
+    const data = block.data
+    if (typeof mediaType !== 'string' || !isImageMediaType(mediaType)) return
+    if (typeof data !== 'string' || !CANONICAL_BASE64.test(data)) return
+    images.push({ index, mediaType, data })
+  })
+  const uiUrl = uiUrlOf(value.structuredContent)
+  const meta: McpPresentationMeta = {}
+  if (images.length > 0) meta.images = images
+  if (uiUrl !== undefined) meta.links = [{ href: resolveUiUrl(uiUrl, uiRoot) }]
+  return meta.images === undefined && meta.links === undefined ? null : meta
+}
+
+/** Build the canonical result schema, the Native text projection, and the UI image payload. */
+function createOutput(rawName: string, structuredSchema: JsonSchemaNode | undefined, opts: ToolBridgeOptions): ToolDefinition['output'] {
   return {
     schema: {
       type: 'object',
@@ -286,6 +341,9 @@ function createOutput(rawName: string, structuredSchema: JsonSchemaNode | undefi
     render(_args: unknown, value: JsonValue) {
       const result = value as unknown as McpResult
       return [{ type: 'text', text: extractText(result.content, rawName) }]
+    },
+    presentationMeta(_args: unknown, value: JsonValue): JsonValue {
+      return presentationMetaOf(value, opts.uiRoot) as unknown as JsonValue
     },
   }
 }

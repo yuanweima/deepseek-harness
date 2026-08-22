@@ -243,8 +243,12 @@ export function apply(ctx: Context): void {
       'conversation.view': { kind: 'list', scope: 'session' },
     },
     store: chatStore,
-    inject: (sessionId: SessionId, _actions: BoundActions<typeof chatStore>): ConversationSessionInjected => {
+    inject: (sessionId: SessionId, actions: BoundActions<typeof chatStore>): ConversationSessionInjected => {
       const conversation = concreteConversation(ctx)
+      // The inject factory runs once per mounted session; the setter lives as
+      // long as the controller (a remount replaces it), so `ctx.conversation
+      // .selectView` can address the store other plugins cannot import.
+      conversation.bindViewSetter(sessionId, actions.setView)
       return {
         views,
         releaseSessionImages: (id) => { conversation.releaseSessionImages(id) },

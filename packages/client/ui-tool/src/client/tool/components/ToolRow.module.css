@@ -98,6 +98,49 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* Collapsed-row presentation markers: a folded card advertises that expanding
+   reveals a rendered image, and offers a one-click open for a page the result
+   names. Both sit at the row's trailing edge, out of the summary's ellipsis. */
+.mediaBadge {
+  flex: none;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.pageBadge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  padding: 0 8px 0 6px;
+  height: 18px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pageBadge:hover {
+  color: var(--dsw-alias-label-primary);
+  border-color: var(--dsw-alias-border-l1);
+}
+
+.pageBadgeText {
+  line-height: 16px;
+}
+
 /* File-tool path: same geometry as .summary, with a persistent link affordance. */
 .fileLink {
   flex: 1 1 auto;
@@ -305,4 +348,74 @@
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+/* Presentation image strip: thumbnails at 240px long edge on the code-block
+   surface radius; a click toggles one image to the row width (no lightbox). */
+.imageStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 4px;
+}
+
+.imageButton {
+  padding: 0;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-base);
+  cursor: zoom-in;
+  overflow: hidden;
+  line-height: 0;
+}
+
+.imageButton:hover {
+  border-color: var(--dsw-alias-border-l3);
+}
+
+.imageButton[data-zoomed] {
+  cursor: zoom-out;
+  flex-basis: 100%;
+}
+
+.image {
+  display: block;
+  max-width: 240px;
+  max-height: 240px;
+  object-fit: contain;
+}
+
+.imageButton[data-zoomed] .image {
+  max-width: 100%;
+  max-height: none;
+}
+
+/* Presentation links: the Inspect chip's quiet pill (11/16, border-l2, bg-base),
+   one per deep link the result names for people, in a row above the IN/OUT card. */
+.linkRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+
+.linkButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.linkButton:hover {
+  background: var(--dsw-alias-interactive-bg-hover-solid);
+  color: var(--dsw-alias-label-primary);
 }

@@ -60,6 +60,10 @@ const headlessOverlayPath = fileURLToPath(new URL('./fixtures/headless-profile.c
 const headlessSessionExpected = join(snapshotsDir, 'headless-profile', 'session.expected.jsonl')
 const headlessFailureExpected = join(snapshotsDir, 'headless-profile', 'stderr.expected.txt')
 const cliMockLlmPluginPath = fileURLToPath(new URL('./fixtures/cli-mock-llm.ts', import.meta.url))
+const mcpPresentationMockLlmPath = fileURLToPath(new URL('./fixtures/mcp-presentation-mock-llm.ts', import.meta.url))
+const mcpPresentationOverlayPath = fileURLToPath(new URL('./fixtures/mcp-presentation.cordis.yml', import.meta.url))
+const mcpFixtureServerPath = fileURLToPath(new URL('../../../packages/mcp/mcp-client/tests/fixture-server.ts', import.meta.url))
+const mcpPresentationSessionExpected = join(snapshotsDir, 'mcp-presentation-meta', 'session.expected.jsonl')
 const refreshing = process.env.DSH_SNAPSHOT === 'refresh'
 
 interface JsonObject {
@@ -242,6 +246,16 @@ async function prepareCliMockFixture(cwd: string): Promise<void> {
   ])
 }
 
+/** Install the keyless MCP-presentation adapter into the temporary headless profile. */
+async function prepareMcpPresentationFixture(cwd: string): Promise<void> {
+  const fixtureDir = join(cwd, '.dsh', 'profiles', 'headless', 'snapshot-fixtures')
+  await mkdir(fixtureDir, { recursive: true })
+  await Promise.all([
+    copyFile(mcpPresentationMockLlmPath, join(fixtureDir, 'mcp-presentation-mock-llm.ts')),
+    writeFile(join(fixtureDir, 'package.json'), '{"type":"module"}\n'),
+  ])
+}
+
 describe('headless stream-json snapshots', () => {
   it('runs one task through the product headless profile command', async () => {
     const task = 'Prove the product headless profile path with one real tool round trip.'
@@ -273,6 +287,50 @@ describe('headless stream-json snapshots', () => {
     })
 
     expect(result.stdout).toBe('CLI tool round trip complete: CLI_TOOL_ROUND_TRIP\n')
+    expect(result.stderr).toBe('')
+  }, LOADER_SMOKE_TEST_TIMEOUT_MS)
+
+  it('projects an MCP image block and ui_url into tool/result.meta while the model reads text only', async () => {
+    const task = 'Render the picture through the MCP fixture server.'
+    const result = await runLoaderSmoke({
+      label: 'mcp presentation-meta snapshot',
+      tempDirPrefix: 'headless-snapshot-mcp-presentation-',
+      binScript: dshBinScript,
+      configPath: mcpPresentationOverlayPath,
+      binArgs: ['--profile', 'headless', '--patch', mcpPresentationOverlayPath, task],
+      tsconfigPath,
+      env: {
+        DSH_PERMISSION_MODE: 'danger-full-access',
+        DSH_TELEMETRY_DISABLED: '1',
+        DSH_SNAPSHOT_MCP_FIXTURE_SERVER: mcpFixtureServerPath,
+        NODE_OPTIONS: [process.env.NODE_OPTIONS, '--disable-warning=ExperimentalWarning'].filter(Boolean).join(' '),
+      },
+      prepare: prepareMcpPresentationFixture,
+      inspect: async (cwd) => {
+        const logs = await persistedLogs(cwd, join(cwd, '.dsh', 'sessions'))
+        expect(logs).toHaveLength(1)
+        const actual = logs[0]
+        if (actual === undefined) throw new Error('the MCP presentation scenario did not persist its session')
+        const context = contextFromLogs([actual.content])
+        const session = normalizeSessionSnapshot(actual.content, context)
+        if (refreshing) await writeFile(mcpPresentationSessionExpected, session)
+        await expect(session).toMatchFileSnapshot(mcpPresentationSessionExpected)
+        const results = parseJsonl(actual.content).filter(record => record.type === 'tool/result')
+        expect(results).toHaveLength(1)
+        interface PresentationMeta { images?: { index: number; mediaType: string; data: string }[]; links?: unknown[] }
+        const meta = (results[0]?.data as { meta?: PresentationMeta } | undefined)?.meta
+        expect(meta?.images?.map(image => ({ index: image.index, mediaType: image.mediaType }))).toEqual([{ index: 1, mediaType: 'image/png' }])
+        expect(meta?.images?.[0]?.data.startsWith('iVBORw0KGgo')).toBe(true)
+        expect(meta?.links).toEqual([{ href: 'http://127.0.0.1:8600/panel/render/1?view=picture' }])
+        // The model-facing result stays text-only: the image is UI-side meta, never a model block.
+        const message = (results[0]?.data as { message?: { content?: { content?: { type: string }[] }[] } } | undefined)?.message
+        const blockTypes = message?.content?.[0]?.content?.map(block => block.type) ?? []
+        expect(blockTypes.length).toBeGreaterThan(0)
+        expect(blockTypes.every(type => type === 'text')).toBe(true)
+      },
+    })
+
+    expect(result.stdout).toBe('MCP presentation round trip complete: rendered\n')
     expect(result.stderr).toBe('')
   }, LOADER_SMOKE_TEST_TIMEOUT_MS)
 

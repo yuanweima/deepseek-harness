@@ -14,6 +14,8 @@ Each root and child wrapper preserves the `data-chat-anchor-key="call:<id>"` and
 
 The package also fills `conversation.details.tool` with `ToolDetails`. The row and details renderers share the same pure card models for `terminal`, `read`, `diff`, `search`, and `web` render intents. Unknown intent tags and malformed wire card data fall back to flattened Tool result text.
 
+A settled result whose `meta` carries presentation images — `{ images: [{ index, mediaType, data }] }` with a PNG/JPEG/WebP/GIF media type and canonical base64, the shape the MCP client bridge publishes for every image block of a result — shows them as a thumbnail strip (240px long edge) above the OUT text of the expanded generic row; a click toggles one image to full width. A collapsed row advertises what expanding reveals: an image count badge, and — for a result that also names a page (`meta.links`) — a page badge that opens it in one click (dispatching `dsh:presentation-link`) without expanding. Any other `meta` shape shows neither. The strip and badges are presentation only: they never affect the model-facing content.
+
 Generic rows classify known Tool names into search, read, shell, write, edit, code, or generic variants. Running, successful, failed, and interrupted lifecycle states come only from the frozen call/result slice. File paths resolve against the session `cwd` only when the user invokes the Host open-file callback; presentation code does not read Session services.
 
 ## Atomic Tool views

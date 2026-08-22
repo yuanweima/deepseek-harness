@@ -14,6 +14,8 @@ Client 工具展示插件。`ui-conversation` 通过 `conversation.chat.node` �
 
 本包还通过 `ToolDetails` 填充 `conversation.details.tool`。行 renderer 与详情 renderer 共用同一组面向 `terminal`、`read`、`diff`、`search` 和 `web` render intent 的纯 card model。未知的 intent 标签和格式错误的 wire card 数据都会回退为压平的工具结果文本。
 
+已结算的结果若在 `meta` 中携带展示图片，即媒体类型为 PNG/JPEG/WebP/GIF、数据为规范 base64 的 `{ images: [{ index, mediaType, data }] }`（MCP 客户端桥接层为结果中每个图片块发布的正是这一形态），这些图片会在展开后的通用行 OUT 文本上方显示为一条缩略图横排（长边 240px）；单击可把其中一张图切换为全宽。折叠的行会预告展开后能看到什么：一枚图片数量徽标，以及——当结果同时指向某个页面（`meta.links`）时——一枚页面徽标，单击即可打开该页（派发 `dsh:presentation-link`）而无需展开。`meta` 为任何其他形态时两者都不显示。该横排与徽标只用于展示：它们绝不影响面向模型的内容。
+
 通用行把已知工具名称归类为 search、read、shell、write、edit、code 或 generic 变体。运行中、成功、失败和中断状态只来自冻结的 call/result slice。只有用户调用 Host 打开文件回调时，文件路径才相对会话 `cwd` 解析；展示代码不读取会话服务。
 
 ## 原子工具视图

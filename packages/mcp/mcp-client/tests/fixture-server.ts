@@ -51,6 +51,21 @@ server.registerTool('image', {
   ],
 }))
 
+// Image block plus a `ui_url` in structured content: the two inputs of the
+// bridge's presentation projection (`tool/result.meta.images` / `.links`).
+server.registerTool('render', {
+  title: 'Render Tool',
+  description: 'Renders a picture and names the page that shows it.',
+  inputSchema: {},
+  outputSchema: { ui_url: z.string() },
+}, async () => ({
+  content: [
+    { type: 'text', text: 'rendered' },
+    { type: 'image', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', mimeType: 'image/png' },
+  ],
+  structuredContent: { ui_url: '/panel/render/1?view=picture' },
+}))
+
 server.registerTool('crash', {
   title: 'Crash Tool',
   description: 'Replies, then exits the server process (crash-recovery test).',

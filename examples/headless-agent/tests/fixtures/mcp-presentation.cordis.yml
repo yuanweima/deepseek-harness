@@ -1,0 +1,25 @@
+# Keyless headless overlay for the MCP presentation-meta snapshot: a mock model
+# calls the stdio fixture server's `render` tool once; the bridge projects its
+# image block and `ui_url` into `tool/result.meta` (UI-only) while the model
+# still reads text only. DSH_SNAPSHOT_MCP_FIXTURE_SERVER names the fixture
+# server script (packages/mcp/mcp-client/tests/fixture-server.ts).
+- id: agent-default-model
+  config:
+    provider: mcp-presentation-mock
+    model: mcp-presentation-mock
+
+- insert:
+    - id: mcp-presentation-mock-llm
+      name: './snapshot-fixtures/mcp-presentation-mock-llm.ts'
+
+    - id: mcp-fixture
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: fixture
+        transport: stdio
+        command: !!js process.execPath
+        args: !!js >-
+          [process.env.DSH_SNAPSHOT_MCP_FIXTURE_SERVER]
+        cwd: !!js >-
+          process.getBuiltinModule('node:path').dirname(process.env.DSH_SNAPSHOT_MCP_FIXTURE_SERVER)
+        uiRoot: http://127.0.0.1:8600

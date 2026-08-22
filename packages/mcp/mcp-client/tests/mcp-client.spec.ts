@@ -10,7 +10,7 @@ import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepse
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type JsonValue } from '@deepseek-ai/dsh-tools'
 import type { PostToolDecision } from '@deepseek-ai/dsh-tools'
-import { publicToolName, syncTools, type ToolBridgeOptions } from '@deepseek-ai/dsh-mcp-client/src/tools.ts'
+import { presentationMetaOf, publicToolName, syncTools, type ToolBridgeOptions } from '@deepseek-ai/dsh-mcp-client/src/tools.ts'
 import { createTransport } from '@deepseek-ai/dsh-mcp-client/src/transport.ts'
 import type { Config } from '@deepseek-ai/dsh-mcp-client'
 
@@ -147,6 +147,7 @@ const defaultOpts: ToolBridgeOptions = {
   registrationFailure: 'contain',
   serverName: 'srv',
   toolCallTimeoutMs: 60_000,
+  uiRoot: '',
 }
 
 // ---- Tests ----
@@ -579,6 +580,39 @@ describe('tool execution', () => {
 
     expect(rich.attachments.saved).toEqual([])
     expect(textAt(result.content)).toContain('does not declare image input')
+    // The UI still gets the picture: presentation meta carries every well-formed
+    // image block regardless of the model route.
+    expect(result.meta).toEqual({ images: [{ index: 0, mediaType: 'image/png', data: 'AQ==' }] })
+  })
+
+  it('projects presentation links from ui_url, resolved against uiRoot', () => {
+    expect(presentationMetaOf({ content: [], structuredContent: { ui_url: '/panel/project' } }, 'http://127.0.0.1:8600/'))
+      .toEqual({ links: [{ href: 'http://127.0.0.1:8600/panel/project' }] })
+    expect(presentationMetaOf({ content: [], structuredContent: { ok: true, value: { ui_url: '/panel/part/p?view=validate' } } }, 'http://c'))
+      .toEqual({ links: [{ href: 'http://c/panel/part/p?view=validate' }] })
+    expect(presentationMetaOf({ content: [], structuredContent: { ui_url: 'https://x/y' } }, 'http://c'))
+      .toEqual({ links: [{ href: 'https://x/y' }] })
+    expect(presentationMetaOf({ content: [], structuredContent: { ui_url: '/rel' } }))
+      .toEqual({ links: [{ href: '/rel' }] })
+    expect(presentationMetaOf({ content: [], structuredContent: { value: { ui_url: '' } } })).toBeNull()
+  })
+
+  it('projects presentation images purely from the canonical value', () => {
+    expect(presentationMetaOf({ content: [{ type: 'text', text: 'x' }] })).toBeNull()
+    expect(presentationMetaOf({ content: [] })).toBeNull()
+    expect(presentationMetaOf('nope')).toBeNull()
+    expect(presentationMetaOf({
+      content: [
+        { type: 'text', text: 'a' },
+        { type: 'image', mimeType: 'image/png', data: 'AQ==' },
+        { type: 'image', mimeType: 'text/plain', data: 'AQ==' },
+        { type: 'image', mimeType: 'image/jpeg', data: 'not base64!' },
+        { type: 'image', mimeType: 'image/webp', data: 'AQID' },
+      ],
+    })).toEqual({ images: [
+      { index: 1, mediaType: 'image/png', data: 'AQ==' },
+      { index: 4, mediaType: 'image/webp', data: 'AQID' },
+    ] })
   })
 
   it('refuses images when the exact route is missing, unverifiable, or canceled', async () => {
@@ -1127,6 +1161,7 @@ describe('createTransport', () => {
       env: {},
       cwd: '/tmp',
       toolCallTimeoutMs: 60_000,
+      uiRoot: '',
       failOnStartupError: false,
     }
     const transport = createTransport(config)
@@ -1142,6 +1177,7 @@ describe('createTransport', () => {
       url: 'http://localhost:3000/mcp',
       headers: {},
       toolCallTimeoutMs: 60_000,
+      uiRoot: '',
       failOnStartupError: false,
     }
     const transport = createTransport(config)
@@ -1157,6 +1193,7 @@ describe('createTransport', () => {
       url: 'http://localhost:3000/mcp',
       headers: { Authorization: 'Bearer token' },
       toolCallTimeoutMs: 60_000,
+      uiRoot: '',
       failOnStartupError: false,
     }
     const transport = createTransport(config)
@@ -1181,6 +1218,7 @@ describe('createTransport', () => {
         env: { EXTRA: 'injected' },
         cwd: '',
         toolCallTimeoutMs: 60_000,
+        uiRoot: '',
         failOnStartupError: false,
       }
       // StdioClientTransport keeps its env private; the observable contract is
@@ -1207,6 +1245,7 @@ describe('createTransport', () => {
       env: { CUSTOM: 'value' },
       cwd: '',
       toolCallTimeoutMs: 60_000,
+      uiRoot: '',
       failOnStartupError: false,
     }
     const transport = createTransport(config)

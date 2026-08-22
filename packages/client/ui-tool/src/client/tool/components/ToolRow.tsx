@@ -20,7 +20,8 @@
 import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  CodeBlock, DiffBlock, DisclosureRow, IconInspectOutline12, ReadBlock, SearchBlock, StateDot, TerminalBlock, WebBlock,
+  CodeBlock, DiffBlock, DisclosureRow, IconInspectOutline12, IconRightUpOutline14, ReadBlock, SearchBlock,
+  StateDot, TerminalBlock, WebBlock,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { WebBlockProps } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
@@ -30,6 +31,18 @@ import { CHAT_SEARCH_MAX_LINES, type SearchCardModel } from '../models/search-ca
 import { terminalBlockLabels, type TerminalCardModel } from '../models/terminal-card-model.ts'
 import type { ToolRowState, ToolRowVariant } from '../models/tool-call-model.ts'
 import css from './ToolRow.module.css'
+
+/** One presentation image: a data URL the strip can show without any host round trip. */
+export interface PresentationImage {
+  src: string
+  alt: string
+}
+
+/** One presentation link the result names for people (a panel deep link). */
+export interface PresentationLink {
+  href: string
+  label: string
+}
 
 export interface ToolRowProps {
   /** The render site's conversation locale seat (terminal/code body copy). */
@@ -53,6 +66,16 @@ export interface ToolRowProps {
   body: string | null
   /** Flattened result text for the expanded Output section; null/absent = no output section. */
   output?: string | null | undefined
+  /**
+   * Presentation images the result carries for people (`tool/result.meta`
+   * `{ images }`, e.g. an MCP tool's rendered PNG on a text-only model route);
+   * shown as a thumbnail strip above the OUT text. null/absent = none.
+   */
+  images?: readonly PresentationImage[] | null | undefined
+  /** Presentation links (`tool/result.meta` `{ links }`) shown as buttons above the images. null/absent = none. */
+  links?: readonly PresentationLink[] | null | undefined
+  /** Open one presentation link (the owner routes it to an embedding plugin or a new tab). */
+  onOpenLink?: ((href: string) => void) | undefined
   /** Error first line shown as the collapsed summary on an error row; null/absent = keep `summary`. */
   errorSummary?: string | null | undefined
   /**
@@ -135,6 +158,9 @@ export function ToolRow({
   summarySuffix,
   body,
   output,
+  images,
+  links,
+  onOpenLink,
   errorSummary,
   terminal,
   diff,
@@ -153,11 +179,14 @@ export function ToolRow({
   const searchBody = search ?? null
   const webBody = web ?? null
   const outputText = output ?? null
+  const imageStrip = images !== undefined && images !== null && images.length > 0 ? images : null
+  const linkRow = links !== undefined && links !== null && links.length > 0 ? links : null
+  const [zoomed, setZoomed] = useState<number | null>(null)
   // A card replaces the text body; a call carries at most one card kind, so the
-  // card props are mutually exclusive. Any of them, or a text body/output,
+  // card props are mutually exclusive. Any of them, or a text body/output/images,
   // makes the row expandable.
   const card = terminalBody ?? diffBody ?? readBody ?? searchBody ?? webBody
-  const expandable = body !== null || outputText !== null || card !== null
+  const expandable = body !== null || outputText !== null || card !== null || imageStrip !== null || linkRow !== null
   const open = expanded && expandable
   // The run-state label AT needs: the StateDot and the running sweep are both
   // aria-hidden / colour-only, so a stopped or running row is otherwise silent.
@@ -171,8 +200,18 @@ export function ToolRow({
   const suffix = failureLine === null ? summarySuffix ?? null : null
   // The failure line is error prose, not the path: no open-file affordance.
   const fileLink = filePath !== undefined && onOpenFile !== undefined && failureLine === null
+  // Collapsed-row markers so a folded card advertises what expanding reveals:
+  // an image count and, for a result that names a page, a page marker that
+  // opens it in one click (bypassing expand). Without them a person cannot see
+  // that a folded row carries a rendered picture or a page to open.
+  const imageBadgeCount = imageStrip?.length ?? 0
+  const firstLink = linkRow?.[0]?.href ?? null
   const toggleExpand = () => {
     setExpanded(v => !v)
+  }
+  const openFirstLink = (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation()
+    if (firstLink !== null) onOpenLink?.(firstLink)
   }
   const openFile = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
@@ -206,12 +245,12 @@ export function ToolRow({
         expandOnRowClick
         keepContentWhenOpen
         onToggle={toggleExpand}
-        collapsedContent={summaryText !== '' && (
+        collapsedContent={(summaryText !== '' || imageBadgeCount > 0 || firstLink !== null) && (
           /* An empty summary drops the separator with it (a row that is only
-             its title shows no trailing dot). */
+             its title shows no trailing dot); the presentation badges still show. */
           <>
-            <span className={css.sep} aria-hidden />
-            {fileLink ? (
+            {summaryText !== '' && <span className={css.sep} aria-hidden />}
+            {summaryText !== '' && (fileLink ? (
               <button
                 type="button"
                 className={css.fileLink}
@@ -226,8 +265,23 @@ export function ToolRow({
               >
                 {summaryText}
               </span>
-            )}
+            ))}
             {suffix !== null && <span className={css.summarySuffix}>{suffix}</span>}
+            {imageBadgeCount > 0 && (
+              <span className={css.mediaBadge}>{t('row.imageBadge', { count: imageBadgeCount })}</span>
+            )}
+            {firstLink !== null && (
+              <button
+                type="button"
+                className={css.pageBadge}
+                onClick={openFirstLink}
+                onKeyDown={fileLinkKeyDown}
+                title={firstLink}
+              >
+                <IconRightUpOutline14 size={12} aria-hidden />
+                <span className={css.pageBadgeText}>{t('row.pageBadge')}</span>
+              </button>
+            )}
           </>
         )}
       >
@@ -265,6 +319,37 @@ export function ToolRow({
                         {variant === 'code' && body !== null && (
                           <div className={css.bodyScroll}>
                             <CodeBlock code={body} lang="typescript" copyLabel={t('copy')} copiedLabel={t('copied')} className={css.codeBody} />
+                          </div>
+                        )}
+                        {linkRow !== null && (
+                          <div className={css.linkRow}>
+                            {linkRow.map((link, index) => (
+                              <button
+                                key={index}
+                                type="button"
+                                className={css.linkButton}
+                                title={link.href}
+                                onClick={(event) => { event.stopPropagation(); onOpenLink?.(link.href) }}
+                              >
+                                ↗ {link.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {imageStrip !== null && (
+                          <div className={css.imageStrip} data-zoomed={zoomed !== null || undefined}>
+                            {imageStrip.map((image, index) => (
+                              <button
+                                key={index}
+                                type="button"
+                                className={css.imageButton}
+                                data-zoomed={zoomed === index || undefined}
+                                title={image.alt}
+                                onClick={(event) => { event.stopPropagation(); setZoomed(zoomed === index ? null : index) }}
+                              >
+                                <img className={css.image} src={image.src} alt={image.alt} />
+                              </button>
+                            ))}
                           </div>
                         )}
                         {(cardBody !== null || outputText !== null) && (

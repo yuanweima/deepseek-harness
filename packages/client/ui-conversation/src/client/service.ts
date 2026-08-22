@@ -57,6 +57,13 @@ export interface IConversation {
    * @returns completion of the page pull.
    */
   loadOlder(): Promise<void>
+  /**
+   * Make one registered `conversation.view` entry the scoped session's active
+   * tab — the programmatic form of clicking its header tab, for a plugin that
+   * wants to bring its own view forward (a tool card opening its panel).
+   * @param viewId - the entry's registration `id`; an unregistered id falls back to the first tab.
+   */
+  selectView(viewId: string): void
 }
 
 /** Create one browser-only draft descriptor; only its id enters input state. */
@@ -98,6 +105,8 @@ export class ConversationController extends Service implements IConversation {
   private readonly imageUrls = new Map<string, ImageUrlEntry>()
   private readonly imageGenerations = new Map<SessionId, number>()
   private readonly createdImageUrls = new Set<string>()
+  /** Bound chat-store view setters, captured per mounted session by the session body registration. */
+  private readonly viewSetters = new Map<SessionId, (viewId: string) => void>()
   private disposed = false
 
   /**
@@ -305,6 +314,28 @@ export class ConversationController extends Service implements IConversation {
   /** Pull one older history page for the scoped Session. */
   async loadOlder(): Promise<void> {
     await this.scopedSession('loadOlder').loadOlder()
+  }
+
+  /** Bring one registered view tab forward in the scoped Session. */
+  selectView(viewId: string): void {
+    const id = this.scopeId('selectView')
+    const setter = this.viewSetters.get(id)
+    if (setter === undefined) throw new Error(`conversation.selectView: session "${id}" has no mounted view ring`)
+    setter(viewId)
+  }
+
+  /**
+   * Register the scoped chat store's view setter for one mounted session (called
+   * by the session body registration's inject factory).
+   * @param id - the mounted session.
+   * @param setter - the bound `setView` action.
+   * @returns the disposer that forgets the setter.
+   */
+  bindViewSetter(id: SessionId, setter: (viewId: string) => void): () => void {
+    this.viewSetters.set(id, setter)
+    return () => {
+      if (this.viewSetters.get(id) === setter) this.viewSetters.delete(id)
+    }
   }
 
   /** Resolve the caller scope's session face or throw on root contexts. */
